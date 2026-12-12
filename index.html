@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Offline-KI</title>
+<meta name="theme-color" content="#111418">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Offline-KI">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root { --bg:#111418; --karte:#1b2027; --rand:#2b323c; --text:#e8ecf1; --leise:#9aa4b2; --akzent:#4f9cf9; --ich:#24476f; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:16px/1.45 -apple-system, system-ui, "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; height:100dvh; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  header { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--rand); }
+  header h1 { font-size:17px; margin:0; flex:1; }
+  header small { color:var(--leise); font-weight:normal; display:block; font-size:12px; }
+  button { font:inherit; color:var(--text); background:var(--karte); border:1px solid var(--rand); border-radius:10px; padding:8px 12px; cursor:pointer; }
+  button.haupt { background:var(--akzent); border-color:var(--akzent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; }
+  main { flex:1; overflow-y:auto; padding:14px; }
+  .msg { max-width:88%; margin:0 0 10px; padding:9px 13px; border-radius:16px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .user { margin-left:auto; background:var(--ich); border-bottom-right-radius:4px; }
+  .assistant { background:var(--karte); border:1px solid var(--rand); border-bottom-left-radius:4px; }
+  .hinweis { color:var(--leise); text-align:center; font-size:14px; margin:30px 10px; }
+  form { display:flex; gap:8px; padding:10px 12px; border-top:1px solid var(--rand); }
+  textarea { flex:1; resize:none; font:inherit; color:var(--text); background:var(--karte); border:1px solid var(--rand); border-radius:12px; padding:9px 12px; max-height:140px; }
+  #start { max-width:520px; margin:0 auto; }
+  .modell { display:block; width:100%; text-align:left; margin:0 0 10px; padding:12px 14px; }
+  .modell b { display:block; }
+  .modell span { color:var(--leise); font-size:14px; }
+  .modell.gewaehlt { border-color:var(--akzent); box-shadow:0 0 0 1px var(--akzent); }
+  progress { width:100%; height:10px; accent-color:var(--akzent); }
+  #status { color:var(--leise); font-size:14px; margin:10px 0; min-height:1.4em; }
+  .warn { background:#3a2e12; border:1px solid #6b5420; border-radius:10px; padding:10px 12px; font-size:14px; margin-bottom:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Offline-KI <small id="info">lokales Sprachmodell · ohne Internet</small></h1>
+  <button id="neu" hidden>Neuer Chat</button>
+  <button id="menue" hidden>⚙︎</button>
+</header>
+
+<main id="verlauf">
+  <section id="start">
+    <p id="iosHinweis" class="warn" hidden>iPhone: Tippe zuerst auf <b>Teilen → Zum Home-Bildschirm</b> und öffne die App von dort. Erst <i>dann</i> das Modell laden, sonst landet es im Safari-Speicher statt in der App.</p>
+    <p>Wähle ein Sprachmodell. Es wird <b>einmal</b> heruntergeladen (WLAN empfohlen) und bleibt danach auf dem Handy. Danach brauchst du kein Internet mehr.</p>
+    <div id="liste"></div>
+    <button id="laden" class="haupt" style="width:100%">Herunterladen &amp; starten</button>
+    <div id="status"></div>
+    <progress id="balken" value="0" max="1" hidden></progress>
+  </section>
+</main>
+
+<form id="eingabe" hidden>
+  <textarea id="frage" rows="1" placeholder="Frag mich etwas …" enterkeyhint="send"></textarea>
+  <button id="senden" class="haupt">Senden</button>
+</form>
+
+<script type="module">
+import { Wllama } from './wllama/index.js';
+
+// Reihenfolge = Empfehlung. Alle mit gutem Deutsch, Q4-quantisiert (Größe = Download).
+const MODELLE = [
+  { id:'qwen35-2b', name:'Qwen 3.5 (2 Mrd. Parameter)', text:'Empfohlen · gutes Deutsch & Allgemeinwissen', gb:1.28,
+    url:'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf' },
+  { id:'gemma4-e2b', name:'Gemma 4 E2B (5 Mrd. Parameter, mobil)', text:'Mehr Wissen · braucht neues Handy mit viel RAM', gb:2.19,
+    url:'https://huggingface.co/unsloth/gemma-4-E2B-it-qat-mobile-GGUF/resolve/main/gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf' },
+  { id:'lfm25-1b', name:'LFM 2.5 (1,2 Mrd. Parameter)', text:'Klein & schnell · für ältere Handys', gb:0.73,
+    url:'https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-Q4_K_M.gguf' },
+];
+const SYSTEM = 'Du bist „Offline-KI“, ein freundlicher Assistent, der komplett offline auf einem Handy läuft. '
+  + 'Antworte immer auf Deutsch, klar, sachlich richtig und eher kurz. Erkläre einfach. '
+  + 'Wenn du dir bei einem Fakt unsicher bist, sag das ehrlich, statt etwas zu erfinden.';
+
+const $ = id => document.getElementById(id);
+let gewaehlt = localStorage.getItem('modell') || MODELLE[0].id;
+let chat = JSON.parse(localStorage.getItem('chat') || '[]');
+let wllama, laeuft = null;
+
+// iOS: Speicher der Home-Bildschirm-App ist getrennt von Safari
+const istIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const alsApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if (istIOS && !alsApp) $('iosHinweis').hidden = false;
+
+// Service Worker: App offline verfügbar + COOP/COEP für Multi-Thread (SharedArrayBuffer)
+if ('serviceWorker' in navigator) {
+  await navigator.serviceWorker.register('sw.js');
+  if (!crossOriginIsolated && !sessionStorage.getItem('neuGeladen')) {
+    sessionStorage.setItem('neuGeladen', '1');
+    await navigator.serviceWorker.ready;
+    location.reload();
+  }
+}
+
+function zeigeListe() {
+  $('liste').innerHTML = '';
+  for (const m of MODELLE) {
+    const b = document.createElement('button');
+    b.className = 'modell' + (m.id === gewaehlt ? ' gewaehlt' : '');
+    b.innerHTML = `<b></b><span></span>`;
+    b.querySelector('b').textContent = m.name;
+    b.querySelector('span').textContent = `${m.text} · ${m.gb.toLocaleString('de')} GB`;
+    b.onclick = () => { gewaehlt = m.id; zeigeListe(); };
+    $('liste').append(b);
+  }
+}
+
+// lokale Wasm-Kopien als Blob-URL: so findet sie auch der Worker offline (Safari leitet Worker-Fetches nicht immer über den SW)
+async function blobUrl(pfad) {
+  const daten = await (await fetch(pfad)).arrayBuffer();
+  return URL.createObjectURL(new Blob([daten], { type:'application/wasm' }));
+}
+
+async function starte() {
+  const m = MODELLE.find(x => x.id === gewaehlt) || MODELLE[0];
+  $('laden').disabled = true; $('liste').hidden = true;
+  $('status').textContent = 'Lade Modell in den Arbeitsspeicher … (dauert ein paar Sekunden)';
+  try {
+    navigator.storage?.persist?.(); // Browser soll das Modell nicht wegräumen
+    wllama = new Wllama({ default: await blobUrl('wllama/wllama.wasm') }, { allowOffline:true, suppressNativeLog:true });
+    wllama.setCompat({ wasm: await blobUrl('wllama/compat.wasm') }); // Safari/iPhone-Build, lokal statt CDN
+    await wllama.loadModelFromUrl(m.url, {
+      n_ctx: 4096, reasoning: false,
+      progressCallback: ({ loaded, total }) => {
+        $('balken').hidden = false; $('balken').value = loaded / total;
+        $('status').textContent = loaded < total ? `Lade herunter: ${(loaded/1e9).toFixed(2)} von ${(total/1e9).toFixed(2)} GB – App offen lassen` : 'Fertig geladen, starte Modell …';
+      },
+    });
+    localStorage.setItem('modell', m.id);
+    $('info').textContent = m.name + (wllama.isMultithread() ? ` · ${wllama.getNumThreads()} Threads` : '');
+    $('start').remove(); $('eingabe').hidden = $('neu').hidden = $('menue').hidden = false;
+    zeigeChat();
+  } catch (e) {
+    console.error(e);
+    $('status').textContent = (navigator.onLine ? 'Fehler: ' + e.message
+      : 'Kein Internet und das Modell ist noch nicht auf dem Handy. Einmal mit WLAN öffnen.');
+    $('laden').disabled = false; $('liste').hidden = false; $('balken').hidden = true;
+  }
+}
+
+// minimales Markdown: **fett**, Listen bleiben dank pre-wrap lesbar
+function formatiere(el, text) {
+  el.textContent = text;
+  el.innerHTML = el.innerHTML.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4} (.*)$/gm, '<b>$1</b>');
+}
+
+function blase(rolle, text) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + rolle; formatiere(d, text);
+  $('verlauf').append(d); $('verlauf').scrollTop = 1e9;
+  return d;
+}
+
+function zeigeChat() {
+  $('verlauf').innerHTML = '';
+  if (!chat.length) $('verlauf').innerHTML = '<p class="hinweis">Bereit – alles läuft offline auf deinem Handy.<br>Frag z. B. „Warum ist der Himmel blau?“</p>';
+  for (const n of chat) blase(n.role, n.content);
+}
+
+async function sende(text) {
+  if (!chat.length) $('verlauf').innerHTML = '';
+  chat.push({ role:'user', content:text }); blase('user', text);
+  const el = blase('assistant', '…');
+  // nur so viel Verlauf mitschicken, wie in den Kontext (4096 Tokens) passt
+  let verlauf = [], zeichen = 0;
+  for (const n of [...chat].reverse()) { if ((zeichen += n.content.length) > 7000 && verlauf.length) break; verlauf.unshift(n); }
+  let antwort = '';
+  laeuft = new AbortController();
+  $('senden').textContent = 'Stopp'; $('senden').classList.remove('haupt');
+  try {
+    await wllama.createChatCompletion({
+      messages: [{ role:'system', content:SYSTEM }, ...verlauf],
+      stream: true, max_tokens: 1024, temperature: 0.6, top_p: 0.9, top_k: 40,
+      chat_template_kwargs: { enable_thinking:false },
+      abortSignal: laeuft.signal,
+      onData: c => {
+        const d = c.choices?.[0]?.delta?.content;
+        if (d) { antwort += d; formatiere(el, antwort); $('verlauf').scrollTop = 1e9; }
+      },
+    });
+  } catch (e) {
+    if (e.name !== 'AbortError') { console.error(e); antwort += (antwort ? '\n\n' : '') + '[Fehler: ' + e.message + ']'; formatiere(el, antwort); }
+  }
+  antwort = antwort.trim() || '(abgebrochen)'; formatiere(el, antwort);
+  chat.push({ role:'assistant', content:antwort });
+  localStorage.setItem('chat', JSON.stringify(chat));
+  laeuft = null; $('senden').textContent = 'Senden'; $('senden').classList.add('haupt');
+}
+
+$('eingabe').onsubmit = e => {
+  e.preventDefault();
+  if (laeuft) return laeuft.abort();
+  const t = $('frage').value.trim();
+  if (!t) return;
+  $('frage').value = ''; $('frage').style.height = '';
+  sende(t);
+};
+$('frage').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !istIOS) { e.preventDefault(); $('eingabe').requestSubmit(); } };
+$('frage').oninput = e => { e.target.style.height = ''; e.target.style.height = e.target.scrollHeight + 'px'; };
+$('neu').onclick = () => { if (laeuft) return; chat = []; localStorage.removeItem('chat'); zeigeChat(); };
+$('menue').onclick = async () => {
+  const m = MODELLE.find(x => x.id === localStorage.getItem('modell'));
+  if (!confirm(`Modell wechseln oder löschen?\n\nAktuell: ${m?.name}\n\nOK = Modell vom Handy löschen und anderes wählen (gibt ${m?.gb.toLocaleString('de')} GB frei).`)) return;
+  await wllama.exit();
+  await wllama.cacheManager.deleteMany(() => true);
+  localStorage.removeItem('modell');
+  location.reload();
+};
+$('laden').onclick = starte;
+
+zeigeListe();
+if (localStorage.getItem('modell')) starte(); // schon heruntergeladen → direkt aus dem Speicher laden
+</script>
+</body>
+</html>
