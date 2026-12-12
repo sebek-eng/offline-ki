@@ -1,5 +1,5 @@
 // Offline-Cache für die App-Dateien. Bei jedem App-Update VERSION erhöhen.
-const VERSION = 'ki-chat-v3';
+const VERSION = 'ki-chat-v4';
 const DATEIEN = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png',
   'wllama/index.js', 'wllama/wllama.wasm', 'wllama/compat.wasm'];
 
