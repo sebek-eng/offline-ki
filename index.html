@@ -76,7 +76,8 @@ const MODELLE = [
 ];
 const SYSTEM = 'Du bist „Offline-KI“, ein freundlicher Assistent, der komplett offline auf einem Handy läuft. '
   + 'Antworte immer auf Deutsch, klar, sachlich richtig und eher kurz. Erkläre einfach. '
-  + 'Wenn du dir bei einem Fakt unsicher bist, sag das ehrlich, statt etwas zu erfinden.';
+  + 'Wenn du dir bei einem Fakt unsicher bist, sag das ehrlich, statt etwas zu erfinden. '
+  + 'Schreib keine LaTeX-Formeln, sondern normalen Text (z. B. CO2, H2O).';
 
 const $ = id => document.getElementById(id);
 let gewaehlt = localStorage.getItem('modell') || MODELLE[0].id;
@@ -146,7 +147,7 @@ async function starte() {
 
 // minimales Markdown: **fett**, Listen bleiben dank pre-wrap lesbar
 function formatiere(el, text) {
-  el.textContent = text;
+  el.textContent = text.replace(/\$([^$\s](?:[^$\n]{0,58}[^$\s])?)\$/g, (_, f) => f.replace(/_\{?(\w+)\}?/g, '$1').replace(/\\/g, ''));
   el.innerHTML = el.innerHTML.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^#{1,4} (.*)$/gm, '<b>$1</b>');
 }
 
