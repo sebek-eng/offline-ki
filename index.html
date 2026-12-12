@@ -90,14 +90,16 @@ const alsApp = matchMedia('(display-mode: standalone)').matches || navigator.sta
 if (istIOS && !alsApp) $('iosHinweis').hidden = false;
 
 // Service Worker: App offline verfügbar + COOP/COEP für Multi-Thread (SharedArrayBuffer)
-if ('serviceWorker' in navigator) {
-  await navigator.serviceWorker.register('sw.js');
-  if (!crossOriginIsolated && !sessionStorage.getItem('neuGeladen')) {
-    sessionStorage.setItem('neuGeladen', '1');
-    await navigator.serviceWorker.ready;
-    location.reload();
-  }
-}
+// blockiert die App nicht: ohne SW läuft sie trotzdem (nur ohne Offline-Start und mit 1 Thread)
+navigator.serviceWorker?.register('sw.js')
+  .then(() => navigator.serviceWorker.ready)
+  .then(() => {
+    if (!crossOriginIsolated && !sessionStorage.getItem('neuGeladen') && !wllama) {
+      sessionStorage.setItem('neuGeladen', '1');
+      location.reload();
+    }
+  })
+  .catch(e => console.warn('Service Worker:', e));
 
 function zeigeListe() {
   $('liste').innerHTML = '';
