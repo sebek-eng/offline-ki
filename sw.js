@@ -1,10 +1,11 @@
 // Offline-Cache für die App-Dateien. Bei jedem App-Update VERSION erhöhen.
-const VERSION = 'ki-chat-v5';
+const VERSION = 'ki-chat-v6';
 const DATEIEN = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png',
   'wllama/index.js', 'wllama/wllama.wasm', 'wllama/compat.wasm'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(DATEIEN)));
+  // cache:'reload' = am Browser-HTTP-Cache vorbei, sonst landet nach Updates die alte Version im Offline-Cache
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' })))));
   self.skipWaiting();
 });
 self.addEventListener('activate', e => {
